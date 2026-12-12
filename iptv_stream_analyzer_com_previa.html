@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IPTV Stream Analyzer</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#141c30;--line:#26334d;--muted:#9aa9c2;--blue:#4f8cff;--green:#35c98a;--red:#ff6577;--yellow:#f5c451}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(140deg,#0b1020,#101a30);font:15px system-ui,Arial;color:#edf3ff}
+main{max-width:920px;margin:28px auto;padding:0 16px}.head{display:flex;align-items:center;gap:12px;margin-bottom:18px}.logo{width:44px;height:44px;border-radius:13px;background:#1e3c70;display:grid;place-items:center;font-size:22px}
+h1{font-size:23px;margin:0} .sub{color:var(--muted);font-size:13px;margin-top:3px}
+.panel{background:rgba(20,28,48,.96);border:1px solid var(--line);border-radius:16px;padding:18px;margin:14px 0;box-shadow:0 10px 30px #0002}
+label{display:block;font-size:13px;color:#c6d2e7;margin:0 0 7px}
+input,select{width:100%;background:#0c1426;border:1px solid #33425f;color:#fff;border-radius:10px;padding:12px;font:inherit;outline:none}
+input:focus,select:focus{border-color:var(--blue)}
+.row{display:grid;grid-template-columns:1fr 170px;gap:12px}.actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+button{border:0;border-radius:10px;padding:12px 18px;font-weight:700;cursor:pointer;background:var(--blue);color:white}
+button.secondary{background:#293750}button:disabled{opacity:.45;cursor:not-allowed}
+.note{font-size:12px;line-height:1.55;color:var(--muted);margin-top:12px}
+.status{display:flex;justify-content:space-between;align-items:center;gap:10px}.pill{font-size:12px;padding:5px 9px;border-radius:30px;background:#27344d;color:#d7e3f8}.pill.good{background:#123d32;color:#7ff0c1}.pill.bad{background:#4a202b;color:#ff9eaa}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}.metric{background:#0d1629;border:1px solid #26344e;border-radius:12px;padding:13px}.metric small{display:block;color:var(--muted);font-size:12px}.metric strong{font-size:22px;display:block;margin-top:5px;font-variant-numeric:tabular-nums}
+
+.video-wrap{position:relative;background:#05080f;border:1px solid #26344e;border-radius:12px;overflow:hidden;margin-top:12px;aspect-ratio:16/9;display:grid;place-items:center}
+.video-wrap video{width:100%;height:100%;object-fit:contain;background:#05080f}
+.video-help{position:absolute;left:12px;right:12px;bottom:12px;text-align:center;color:#c3cee1;font-size:12px;text-shadow:0 1px 4px #000;pointer-events:none}
+
+canvas{width:100%;height:180px;background:#0c1426;border:1px solid #26344e;border-radius:12px;margin-top:12px}
+.log{max-height:220px;overflow:auto;background:#0c1426;border:1px solid #26344e;border-radius:10px;padding:10px;font:12px ui-monospace,monospace}.entry{padding:6px 2px;border-bottom:1px solid #1c2940;color:#cbd7eb}.entry:last-child{border:0}.entry.warn{color:var(--yellow)}.entry.err{color:#ff8997}.entry.ok{color:#70e4b4}
+.result{font-size:19px;font-weight:800;margin:7px 0}.muted{color:var(--muted)}.hidden{display:none}
+@media(max-width:650px){.row{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}main{margin:18px auto}.panel{padding:14px}h1{font-size:20px}}
+</style>
+</head>
+<body>
+<main>
+ <div class="head"><div class="logo">📡</div><div><h1>IPTV Stream Analyzer</h1><div class="sub">Teste experimental de um canal por vez · somente navegador</div></div></div>
+ <section class="panel">
+  <label for="url">URL direta do canal (.ts ou .m3u8)</label>
+  <input id="url" type="url" placeholder="https://servidor.com/live/usuario/senha/123.ts" autocomplete="off">
+  <div class="row" style="margin-top:13px">
+   <div><label for="duration">Tempo de análise</label><select id="duration"><option value="300">5 minutos</option><option value="600">10 minutos</option></select></div>
+   <div><label for="gap">Considerar pausa acima de</label><select id="gap"><option value="2">2 segundos</option><option value="3" selected>3 segundos</option><option value="5">5 segundos</option></select></div>
+  </div>
+  <div class="actions"><button id="start">▶ Iniciar teste</button><button id="stop" class="secondary" disabled>■ Parar</button><button id="clear" class="secondary">Limpar</button></div>
+  <div class="note">Cole a URL de um canal individual, não a URL da playlist M3U inteira. O teste tenta ler os dados diretamente do servidor. Se o servidor não liberar CORS, o navegador bloqueará a leitura — isso não significa necessariamente que o canal esteja fora do ar.</div>
+ </section>
+
+ <section class="panel">
+  <div class="status"><div><strong>Prévia do canal</strong><div class="sub">Assista enquanto o teste acompanha o fluxo de dados</div></div><span class="pill" id="videoState">AGUARDANDO</span></div>
+  <div class="video-wrap">
+   <video id="preview" controls playsinline autoplay muted></video>
+   <div class="video-help" id="videoHelp">A imagem do canal aparecerá aqui quando a reprodução direta for compatível com seu navegador.</div>
+  </div>
+  <div class="note">A prévia usa o próprio navegador. Alguns navegadores não reproduzem TS ou HLS diretamente, e alguns servidores bloqueiam reprodução fora do aplicativo oficial. A falha da prévia não significa, por si só, que o canal esteja ruim.</div>
+ </section>
+
+ <section class="panel">
+  <div class="status"><div><strong>Monitoramento</strong><div class="sub" id="phase">Aguardando início</div></div><span class="pill" id="state">PARADO</span></div>
+  <div class="metrics">
+   <div class="metric"><small>Tempo decorrido</small><strong id="elapsed">00:00</strong></div>
+   <div class="metric"><small>Dados recebidos</small><strong id="bytes">0 MB</strong></div>
+   <div class="metric"><small>Velocidade média</small><strong id="speed">0 Mbps</strong></div>
+   <div class="metric"><small>Maior pausa</small><strong id="maxgap">0,0 s</strong></div>
+   <div class="metric"><small>Pausas detectadas</small><strong id="gaps">0</strong></div>
+   <div class="metric"><small>Tempo sem dados</small><strong id="nodata">0 s</strong></div>
+   <div class="metric"><small>Taxa atual</small><strong id="current">0 Mbps</strong></div>
+   <div class="metric"><small>Resposta inicial</small><strong id="startup">—</strong></div>
+  </div>
+  <div style="margin-top:17px"><strong>Recebimento de dados</strong><div class="sub">Taxa aproximada em janelas de 5 segundos</div><canvas id="chart" width="850" height="180"></canvas></div>
+ </section>
+ <section class="panel">
+  <div class="status"><strong>Diagnóstico</strong><span class="pill" id="grade">Aguardando teste</span></div>
+  <div class="result" id="verdict">Ainda não há resultado.</div>
+  <div class="sub" id="explain">Inicie o teste para acompanhar o fluxo de dados.</div>
+  <div class="note">A avaliação considera somente o comportamento observado nesta sessão. Não consegue prever a qualidade futura nem separar com certeza falhas do servidor, da rota de internet ou do próprio navegador.</div>
+ </section>
+ <section class="panel"><strong>Registro de eventos</strong><div class="sub" style="margin:4px 0 10px">Horários e ocorrências detectadas durante o teste</div><div class="log" id="log"><div class="entry">Pronto para iniciar.</div></div></section>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const els={url:$('url'),duration:$('duration'),gap:$('gap'),start:$('start'),stop:$('stop'),clear:$('clear'),phase:$('phase'),state:$('state'),elapsed:$('elapsed'),bytes:$('bytes'),speed:$('speed'),maxgap:$('maxgap'),gaps:$('gaps'),nodata:$('nodata'),current:$('current'),startup:$('startup'),chart:$('chart'),preview:$('preview'),videoState:$('videoState'),videoHelp:$('videoHelp'),grade:$('grade'),verdict:$('verdict'),explain:$('explain'),log:$('log')};
+let running=false,controller=null,started=0,lastData=0,totalBytes=0,gapCount=0,maxGap=0,noDataMs=0,startupMs=null,events=[],samples=[],tick=null,activeReaders=[];
+const fmtTime=s=>{s=Math.max(0,Math.floor(s));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+const mb=n=>(n/1048576).toFixed(2)+' MB';
+const mbps=n=>(n*8/1e6).toFixed(2)+' Mbps';
+function log(msg,type=''){const d=document.createElement('div');d.className='entry '+type;d.textContent='['+fmtTime((Date.now()-started)/1000)+'] '+msg;els.log.prepend(d);}
+function state(s,kind=''){els.state.textContent=s;els.state.className='pill '+kind;}
+function update(){
+ if(!running)return;
+ const now=Date.now(),sec=(now-started)/1000,threshold=Number(els.gap.value)*1000;
+ els.elapsed.textContent=fmtTime(sec);els.bytes.textContent=mb(totalBytes);
+ els.speed.textContent=sec>0?mbps(totalBytes/sec):'0 Mbps';
+ const gap=lastData?Math.max(0,now-lastData):0;
+ els.current.textContent=lastData&&gap<10000?'Monitorando':'0 Mbps';
+ els.maxgap.textContent=(maxGap/1000).toFixed(1).replace('.',',')+' s';
+ els.gaps.textContent=gapCount;els.nodata.textContent=(noDataMs/1000).toFixed(1).replace('.',',')+' s';
+ if(sec>=Number(els.duration.value))stop(true);
+}
+function recordData(n){
+ const now=Date.now();
+ if(!started)return;
+ if(!startupMs){startupMs=now-started;els.startup.textContent=(startupMs/1000).toFixed(2)+' s';}
+ if(lastData){const delta=now-lastData;if(delta>Number(els.gap.value)*1000){gapCount++;maxGap=Math.max(maxGap,delta);log('Pausa no recebimento: '+(delta/1000).toFixed(2)+' segundos.','warn');}}
+ lastData=now;totalBytes+=n;
+}
+function draw(){
+ const c=els.chart,ctx=c.getContext('2d'),w=c.width,h=c.height;ctx.clearRect(0,0,w,h);
+ ctx.strokeStyle='#26344e';ctx.lineWidth=1;
+ for(let i=1;i<=4;i++){let y=h-i*h/5;ctx.beginPath();ctx.moveTo(38,y);ctx.lineTo(w-8,y);ctx.stroke();}
+ const max=Math.max(1,...samples.map(x=>x.v));ctx.strokeStyle='#4f8cff';ctx.lineWidth=2;ctx.beginPath();
+ samples.forEach((p,i)=>{let x=38+i*(w-48)/Math.max(1,119),y=h-12-(p.v/max)*(h-30);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();
+ ctx.fillStyle='#9aa9c2';ctx.font='11px system-ui';ctx.fillText('Mbps (escala relativa)',8,13);
+}
+let lastSampleAt=0,lastSampleBytes=0;
+function sample(){
+ const now=Date.now();if(now-lastSampleAt>=5000){let dt=(now-lastSampleAt)/1000,rate=dt?(totalBytes-lastSampleBytes)*8/1e6/dt:0;samples.push({v:rate});if(samples.length>120)samples.shift();lastSampleAt=now;lastSampleBytes=totalBytes;draw();}
+ if(lastData&&now-lastData>Number(els.gap.value)*1000)noDataMs+=1000;
+}
+async function readTs(url,signal){
+ els.phase.textContent='Lendo fluxo TS diretamente…';
+ const res=await fetch(url,{signal,cache:'no-store'});
+ if(!res.ok)throw Error('HTTP '+res.status+' '+res.statusText);
+ if(!res.body)throw Error('O navegador não disponibilizou o fluxo de dados.');
+ const reader=res.body.getReader();activeReaders.push(reader);
+ while(running){const {done,value}=await reader.read();if(done)break;if(value)recordData(value.byteLength);}
+}
+function resolveUrl(base,path){return new URL(path,base).href;}
+function parseM3u8(text,base){
+ const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ let variants=[];
+ for(let i=0;i<lines.length;i++){if(lines[i].startsWith('#EXT-X-STREAM-INF')){let bw=Number((lines[i].match(/BANDWIDTH=(\d+)/)||[])[1]||0);let uri=lines.slice(i+1).find(x=>!x.startsWith('#'));if(uri)variants.push({bw,url:resolveUrl(base,uri)});}}
+ if(variants.length)return {master:variants.sort((a,b)=>b.bw-a.bw)[0].url,segments:[]};
+ let segs=[],dur=0;
+ for(const line of lines){if(line.startsWith('#EXTINF:'))dur=Number(line.slice(8).split(',')[0])||0;else if(!line.startsWith('#')){segs.push({url:resolveUrl(base,line),dur});dur=0;}}
+ return {segments:segs};
+}
+async function fetchText(url,signal){const r=await fetch(url,{signal,cache:'no-store'});if(!r.ok)throw Error('Playlist HTTP '+r.status);return await r.text();}
+async function readHls(url,signal){
+ els.phase.textContent='Analisando playlist HLS e segmentos…';
+ let playlistUrl=url,seen=new Set(),first=true;
+ while(running){
+  const text=await fetchText(playlistUrl,signal),parsed=parseM3u8(text,playlistUrl);
+  if(parsed.master){playlistUrl=parsed.master;log('Playlist mestre detectada; selecionada a variante de maior banda disponível.','ok');continue;}
+  if(first){log('Playlist HLS acessível. Monitorando novos segmentos.','ok');first=false;}
+  const fresh=parsed.segments.filter(s=>!seen.has(s.url));
+  for(const seg of fresh){
+   if(!running)break;
+   seen.add(seg.url);
+   const before=Date.now(),r=await fetch(seg.url,{signal,cache:'no-store'});
+   if(!r.ok)throw Error('Segmento HTTP '+r.status);
+   const buf=await r.arrayBuffer();recordData(buf.byteLength);
+   const elapsed=(Date.now()-before)/1000;
+   if(elapsed>0)log('Segmento recebido: '+mb(buf.byteLength)+' em '+elapsed.toFixed(2)+' s.','ok');
+  }
+  if(seen.size>500)seen=new Set([...seen].slice(-250));
+  await new Promise((resolve,reject)=>{const t=setTimeout(resolve,1800);signal.addEventListener('abort',()=>{clearTimeout(t);reject(new DOMException('Abortado','AbortError'));},{once:true});});
+ }
+}
+function report(){
+ const sec=(Date.now()-started)/1000,avg=sec?totalBytes/sec:0,rate=totalBytes?totalBytes/sec:0;
+ let grade='INCONCLUSIVO',kind='',verdict='Não foi possível avaliar.',explain='';
+ if(totalBytes===0){grade='SEM DADOS';kind='bad';verdict='Nenhum dado de mídia foi recebido.';explain='Pode ser URL incorreta, canal offline ou bloqueio CORS do navegador. Isso não prova que o servidor esteja fora do ar.';}
+ else if(gapCount===0&&sec>=30){grade='BOM SINAL';kind='good';verdict='Fluxo sem pausas longas detectadas.';explain='O navegador recebeu dados durante o teste sem intervalos acima do limite escolhido. Isso não garante reprodução sem travamentos.';}
+ else if(gapCount>0){grade='INSTÁVEL';kind='bad';verdict='Foram detectadas pausas no recebimento.';explain=gapCount+' pausa(s) acima de '+els.gap.value+' segundos. Maior pausa: '+(maxGap/1000).toFixed(2)+' s.';}
+ els.grade.textContent=grade;els.grade.className='pill '+kind;els.verdict.textContent=verdict;els.explain.textContent=explain;
+}
+function stop(completed=false){
+ if(!running)return;running=false;clearInterval(tick);if(controller)controller.abort();
+ els.preview.pause();
+ els.start.disabled=false;els.stop.disabled=true;state(completed?'CONCLUÍDO':'PARADO',completed?'good':'');
+ els.phase.textContent=completed?'Tempo de análise concluído.':'Teste interrompido.';
+ updateFinal();report();log(completed?'Tempo de análise concluído.':'Teste interrompido.');
+}
+function updateFinal(){els.elapsed.textContent=fmtTime((Date.now()-started)/1000);els.bytes.textContent=mb(totalBytes);els.speed.textContent=mbps(totalBytes/Math.max(1,(Date.now()-started)/1000));els.maxgap.textContent=(maxGap/1000).toFixed(1)+' s';els.gaps.textContent=gapCount;els.nodata.textContent=(noDataMs/1000).toFixed(1)+' s';}
+els.start.addEventListener('click',async()=>{
+ const url=els.url.value.trim();if(!url){alert('Cole a URL direta de um canal.');return;}
+ try{new URL(url)}catch{alert('A URL não parece válida.');return;}
+ if(!/^https?:/i.test(url)){alert('Use uma URL HTTP ou HTTPS.');return;}
+ running=true;controller=new AbortController();
+ els.preview.pause();els.preview.removeAttribute('src');els.preview.load();
+ els.preview.src=url;els.videoState.textContent='TENTANDO REPRODUZIR';els.videoState.className='pill';els.videoHelp.textContent='Tentando abrir o canal neste navegador…';
+ const playAttempt=els.preview.play();
+ if(playAttempt&&playAttempt.catch)playAttempt.catch(()=>{els.videoState.textContent='SEM REPRODUÇÃO';els.videoState.className='pill bad';els.videoHelp.textContent='O navegador não conseguiu reproduzir diretamente este formato/servidor.';});
+ els.preview.onplaying=()=>{els.videoState.textContent='REPRODUZINDO';els.videoState.className='pill good';els.videoHelp.textContent='';};
+ els.preview.onerror=()=>{els.videoState.textContent='FORMATO/BLOQUEIO';els.videoState.className='pill bad';els.videoHelp.textContent='Prévia indisponível neste navegador. O teste de dados pode continuar separadamente.';};
+ started=Date.now();lastData=0;totalBytes=0;gapCount=0;maxGap=0;noDataMs=0;startupMs=null;samples=[];lastSampleAt=started;lastSampleBytes=0;els.log.innerHTML='';els.start.disabled=true;els.stop.disabled=false;
+ els.startup.textContent='—';els.current.textContent='0 Mbps';els.phase.textContent='Conectando…';els.grade.textContent='EM ANÁLISE';els.grade.className='pill';els.verdict.textContent='Teste em andamento…';els.explain.textContent='Aguardando dados do servidor.';state('CONECTANDO');
+ log('Iniciando análise por '+(Number(els.duration.value)/60)+' minutos.');
+ tick=setInterval(()=>{sample();update();},1000);
+ try{
+  const isHls=/\.m3u8($|[?#])/i.test(url);
+  if(isHls)await readHls(url,controller.signal);else await readTs(url,controller.signal);
+  if(running){log('O fluxo foi encerrado pelo servidor.','warn');stop(false);}
+ }catch(e){
+  if(running){const msg=e.name==='AbortError'?'Teste cancelado.':e.message||'Falha desconhecida';log('Erro: '+msg,'err');els.phase.textContent='Não foi possível continuar.';stop(false);els.grade.textContent=/fetch|CORS|NetworkError|Failed to fetch/i.test(msg)?'BLOQUEIO OU REDE':'ERRO';els.verdict.textContent='Não foi possível concluir a leitura do canal.';els.explain.textContent='O navegador pode ter bloqueado a conexão (CORS), ou o servidor/URL pode não estar acessível. Verifique a URL e tente novamente.';}
+ }
+});
+els.stop.addEventListener('click',()=>stop(false));
+els.clear.addEventListener('click',()=>{if(running)stop(false);els.preview.pause();els.preview.removeAttribute('src');els.preview.load();els.videoState.textContent='AGUARDANDO';els.videoState.className='pill';els.videoHelp.textContent='A imagem do canal aparecerá aqui quando a reprodução direta for compatível com seu navegador.';totalBytes=0;gapCount=0;maxGap=0;noDataMs=0;startupMs=null;samples=[];els.log.innerHTML='<div class="entry">Pronto para iniciar.</div>';['elapsed','bytes','speed','maxgap','gaps','nodata','current'].forEach((id)=>$(id).textContent=id==='bytes'?'0 MB':id==='elapsed'?'00:00':id==='gaps'?'0':id==='maxgap'?'0,0 s':id==='nodata'?'0 s':'0 Mbps');els.startup.textContent='—';els.grade.textContent='Aguardando teste';els.grade.className='pill';els.verdict.textContent='Ainda não há resultado.';els.explain.textContent='Inicie o teste para acompanhar o fluxo de dados.';els.phase.textContent='Aguardando início';state('PARADO');draw();});
+draw();
+})();
+</script>
+</body>
+</html>
