@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Filtro de palavras por número</title>
+<meta name="claude:search" content="Filtro de palavras por número. Cole uma lista, informe os números procurados e copie ou baixe somente as linhas encontradas.">
+<style>
+:root{color-scheme:light;--bg:#eef2f6;--card:#fff;--ink:#14213d;--mut:#55627a;--line:#c5cfdc;--acc:#1d4ed8;--on:#fff;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1624;--card:#182235;--ink:#e8eefb;--mut:#9fadc6;--line:#33415c;--acc:#7aa2ff;--on:#0f1624}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1624;--card:#182235;--ink:#e8eefb;--mut:#9fadc6;--line:#33415c;--acc:#7aa2ff;--on:#0f1624}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:24px 16px}
+h1{margin:0 0 4px;font-size:1.6rem}
+p{margin:0;color:var(--mut)}
+label{display:block;margin:18px 0 6px;font-weight:600}
+label.op{display:flex;gap:8px;font-weight:400}
+textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:15px/1.6 ui-monospace,monospace;resize:vertical}
+.bts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+button{flex:1;min-width:120px;padding:12px;border:1px solid var(--acc);border-radius:8px;background:var(--acc);color:var(--on);font:600 1rem system-ui,sans-serif;cursor:pointer}
+button.sec{background:transparent;color:var(--acc)}
+#aviso{min-height:1.5em;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>Filtro de palavras por número</h1>
+<p>Cole sua lista e fique só com os números que você procura.</p>
+<label for="lista">Palavras (uma por linha)</label>
+<textarea id="lista" rows="8" placeholder="jajskd1234&#10;jdjsksk12345&#10;vagajdo123456789"></textarea>
+<label for="nums">Números procurados (um por linha ou separados por vírgula)</label>
+<textarea id="nums" rows="3" placeholder="12345&#10;123456789"></textarea>
+<label class="op"><input type="checkbox" id="exato" checked> Número exato (12345 não pega 12345678)</label>
+<label for="saida">Resultado <span id="total"></span></label>
+<textarea id="saida" rows="8" readonly></textarea>
+<div class="bts">
+<button id="copiar">Copiar</button>
+<button id="baixar">Baixar .txt</button>
+<button id="limpar" class="sec">Limpar</button>
+</div>
+<p id="aviso" role="status"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function filtrar(){
+  const nums=$('nums').value.match(/\d+/g)||[];
+  const achadas=$('lista').value.split(/\s+/).filter(p=>{
+    if(!p)return false;
+    const grupos=p.match(/\d+/g)||[];
+    return nums.some(n=>grupos.some(g=>$('exato').checked?g===n:g.includes(n)));
+  });
+  $('saida').value=achadas.join('\n');
+  $('total').textContent='('+achadas.length+')';
+  $('aviso').textContent='';
+}
+['lista','nums','exato'].forEach(i=>$(i).addEventListener('input',filtrar));
+const avisar=t=>$('aviso').textContent=t;
+$('copiar').onclick=async()=>{
+  const t=$('saida').value;
+  if(!t)return avisar('Nada para copiar ainda.');
+  try{await navigator.clipboard.writeText(t);avisar('Copiado!');}
+  catch(e){$('saida').select();avisar(document.execCommand('copy')?'Copiado!':'Selecione o texto e copie.');}
+};
+let downloads=null;
+const pronto=window.claude&&window.claude.use?window.claude.use('downloads').then(d=>downloads=d).catch(()=>{}):null;
+$('baixar').onclick=async()=>{
+  const t=$('saida').value;
+  if(!t)return avisar('Nada para baixar ainda.');
+  if(pronto){
+    if(!downloads)return avisar('Download indisponível aqui. Use Copiar.');
+    try{await downloads.save({filename:'resultado.txt',data:t});avisar('Arquivo salvo.');}
+    catch(e){avisar('O download não foi concluído.');}
+  }else{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([t],{type:'text/plain'}));
+    a.download='resultado.txt';a.click();
+  }
+};
+$('limpar').onclick=()=>{$('lista').value='';$('nums').value='';filtrar();};
+filtrar();
+</script>
+</body>
+</html>
